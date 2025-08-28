@@ -1,7 +1,32 @@
+<?xml version="1.0"?>
 <launch>
+    <!-- 标定板参数 -->
+    <arg name="pattern_size" default="[9, 6]" doc="棋盘格内部角点数量 [列, 行]" />
+    <arg name="square_size" default="25.0" doc="棋盘格物理尺寸（毫米）" />
+    
+    <!-- 话题重映射参数 -->
+    <arg name="image_topic" default="/camera/color/image_raw" doc="输入图像话题" />
+    <arg name="camera_info_topic" default="/camera/color/camera_info" doc="相机信息话题" />
+    
+    <!-- 启动标定节点 -->
     <node name="intrinsic_calibration_node" 
           pkg="camera_calibration" 
           type="intrinsic_calibration_node.py" 
-          output="screen">
+          output="screen"
+          respawn="false">
+        
+        <!-- 设置参数 -->
+        <param name="pattern_size" value="$(arg pattern_size)" />
+        <param name="square_size" value="$(arg square_size)" />
+        
+        <!-- 话题重映射 -->
+        <remap from="/camera/color/image_raw" to="$(arg image_topic)" />
+        <remap from="/camera/color/camera_info" to="$(arg camera_info_topic)" />
+        
     </node>
+    
+    <!-- 打印启动信息 -->
+    <node name="calibration_info" pkg="rosservice" type="rosservice" 
+          args="call --wait /rosout/get_loggers" output="screen" />
+    
 </launch>
