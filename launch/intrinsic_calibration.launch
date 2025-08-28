@@ -1,0 +1,7 @@
+<launch>
+    <node name="intrinsic_calibration_node" 
+          pkg="camera_calibration" 
+          type="intrinsic_calibration_node.py" 
+          output="screen">
+    </node>
+</launch>
