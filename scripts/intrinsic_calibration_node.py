@@ -45,10 +45,13 @@ class IntrinsicCalibrationNode:
         self.calibration_points = []
         self.camera_matrix = None
         self.dist_coeffs = None
+        self.rvecs = None  # 添加旋转向量存储
+        self.tvecs = None  # 添加平移向量存储
         self.calibrated = False
         self.show_undistorted = False
         self.chessboard_detected = False
         self.current_corners = None
+        self.reprojection_error = 0.0  # 存储重投影误差
         
         # 准备标定用的3D点
         self.prepare_object_points()
@@ -153,19 +156,25 @@ class IntrinsicCalibrationNode:
             if ret:
                 self.camera_matrix = camera_matrix
                 self.dist_coeffs = dist_coeffs
+                self.rvecs = rvecs  # 保存旋转向量
+                self.tvecs = tvecs  # 保存平移向量
                 self.calibrated = True
                 
                 # 计算重投影误差
                 total_error = 0
                 for i in range(len(object_points)):
+                    # 确保rvecs和tvecs格式正确
+                    rvec = np.array(rvecs[i], dtype=np.float32).reshape(-1, 1)
+                    tvec = np.array(tvecs[i], dtype=np.float32).reshape(-1, 1)
+                    
                     projected_points, _ = cv2.projectPoints(
-                        object_points[i], rvecs[i], tvecs[i], camera_matrix, dist_coeffs)
+                        object_points[i], rvec, tvec, camera_matrix, dist_coeffs)
                     error = cv2.norm(image_points[i], projected_points, cv2.NORM_L2) / len(projected_points)
                     total_error += error
                 
-                mean_error = total_error / len(object_points)
+                self.reprojection_error = total_error / len(object_points)
                 
-                rospy.loginfo(f"标定成功！重投影误差: {mean_error:.3f} 像素")
+                rospy.loginfo(f"标定成功！重投影误差: {self.reprojection_error:.3f} 像素")
                 rospy.loginfo("相机内参矩阵:")
                 rospy.loginfo(f"\n{camera_matrix}")
                 rospy.loginfo("畸变系数:")
@@ -190,23 +199,13 @@ class IntrinsicCalibrationNode:
         filename = f"camera_calibration_{timestamp}.yaml"
         filepath = os.path.join(self.save_dir, filename)
         
-        # 计算重投影误差
-        object_points = [self.objp for _ in range(len(self.calibration_images))]
-        total_error = 0
-        for i in range(len(object_points)):
-            projected_points, _ = cv2.projectPoints(
-                object_points[i], [], [], self.camera_matrix, self.dist_coeffs)
-            error = cv2.norm(self.calibration_points[i], projected_points, cv2.NORM_L2) / len(projected_points)
-            total_error += error
-        mean_error = total_error / len(object_points)
-        
         # 准备保存数据
         calibration_data = {
             'calibration_time': timestamp,
             'pattern_size': list(self.pattern_size),
             'square_size': float(self.square_size),
             'num_images': len(self.calibration_images),
-            'reprojection_error': float(mean_error),
+            'reprojection_error': float(self.reprojection_error),
             'camera_matrix': self.camera_matrix.tolist(),
             'distortion_coefficients': self.dist_coeffs.ravel().tolist(),
             'image_size': [int(self.current_image.shape[1]), int(self.current_image.shape[0])]
@@ -298,19 +297,7 @@ class IntrinsicCalibrationNode:
         
         # 标定状态
         if self.calibrated:
-            # 计算当前重投影误差
-            if len(self.calibration_images) > 0:
-                object_points = [self.objp for _ in range(len(self.calibration_images))]
-                total_error = 0
-                for i in range(len(object_points)):
-                    projected_points, _ = cv2.projectPoints(
-                        object_points[i], [], [], self.camera_matrix, self.dist_coeffs)
-                    error = cv2.norm(self.calibration_points[i], projected_points, cv2.NORM_L2) / len(projected_points)
-                    total_error += error
-                mean_error = total_error / len(object_points)
-                cv2.putText(img, f"Calibrated: Error {mean_error:.3f}px", (15, y_pos), font, font_scale, (0, 255, 0), thickness)
-            else:
-                cv2.putText(img, "Calibrated: YES", (15, y_pos), font, font_scale, (0, 255, 0), thickness)
+            cv2.putText(img, f"Calibrated: Error {self.reprojection_error:.3f}px", (15, y_pos), font, font_scale, (0, 255, 0), thickness)
         else:
             cv2.putText(img, "Calibrated: NO", (15, y_pos), font, font_scale, (255, 255, 255), thickness)
         y_pos += line_height
